@@ -18,7 +18,7 @@ type StoreScope = 'all' | 'exclude'
 type DiscountType = 'amount' | 'percent'
 
 export function CreateCoupon() {
-  const { coupons, createCoupon, updateCoupon, stopCoupon, navigate, editId, presetCoupon } = useStore()
+  const { coupons, createCoupon, updateCoupon, stopCoupon, navigate, resumeGuide, editId, presetCoupon, presetOrigin } = useStore()
   const existing = coupons.find((coupon) => coupon.id === editId) ?? null
   const source = existing ?? presetCoupon
   const status = existing ? couponCase(existing) : null
@@ -157,8 +157,11 @@ export function CreateCoupon() {
         title={title}
         description={description}
         back={{
-          label: presetCoupon && !existing ? '혜택 만들기' : '쿠폰 관리',
-          onClick: () => navigate(presetCoupon && !existing ? 'suggest' : 'coupons'),
+          label: presetCoupon && !existing ? (presetOrigin === 'guide' ? '퀵가이드' : '혜택 만들기') : '쿠폰 관리',
+          onClick: () =>
+            presetCoupon && !existing && presetOrigin === 'guide'
+              ? resumeGuide()
+              : navigate(presetCoupon && !existing ? 'suggest' : 'coupons'),
         }}
       />
       <form className="create-layout" onSubmit={submit}>
@@ -448,7 +451,10 @@ export function CreateCoupon() {
           </fieldset>
 
           <div className="form-bar">
-            <Button variant="weak" onClick={() => navigate('coupons')}>
+            <Button
+              variant="weak"
+              onClick={() => (presetCoupon && !existing && presetOrigin === 'guide' ? resumeGuide() : navigate('coupons'))}
+            >
               {locked ? '목록으로' : '취소'}
             </Button>
             {status === 'running' && existing ? (

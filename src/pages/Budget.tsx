@@ -11,15 +11,17 @@ export function Budget() {
   const rows = ledger.filter((row) => row.date >= range.start && row.date <= range.end).slice().reverse()
   const couponSum = rows.reduce((sum, row) => sum + row.coupon, 0)
   const stampSum = rows.reduce((sum, row) => sum + row.stamp, 0)
-  const total = couponSum + stampSum
+  const pointSum = rows.reduce((sum, row) => sum + row.point, 0)
+  const total = couponSum + stampSum + pointSum
   const couponPct = total === 0 ? 0 : Math.round((couponSum / total) * 100)
-  const stampPct = total === 0 ? 0 : 100 - couponPct
+  const stampPct = total === 0 ? 0 : Math.round((stampSum / total) * 100)
+  const pointPct = total === 0 ? 0 : 100 - couponPct - stampPct
 
   return (
     <>
       <PageHead
         title="예산 관리"
-        description="OK캐쉬백 포인트가 쿠폰과 스탬프에 얼마나 쓰였는지 일자별로 볼 수 있어요."
+        description="OK캐쉬백 포인트가 쿠폰, 스탬프, 포인트 리워드에 얼마나 쓰였는지 일자별로 볼 수 있어요."
         aside={
           <Segmented
             label="조회 기간"
@@ -42,6 +44,7 @@ export function Budget() {
           <div className="split-bar" aria-hidden="true">
             <span className="split-coupon" style={{ width: `${couponPct}%` }} />
             <span className="split-stamp" style={{ width: `${stampPct}%` }} />
+            <span className="split-point" style={{ width: `${pointPct}%` }} />
           </div>
           <div className="legend">
             <span>
@@ -52,16 +55,21 @@ export function Budget() {
               <i className="dot stamp" />
               스탬프 {formatPoint(stampSum)} · {stampPct}%
             </span>
+            <span>
+              <i className="dot point" />
+              포인트 리워드 {formatPoint(pointSum)} · {pointPct}%
+            </span>
           </div>
         </div>
         <div className="table-scroll">
           <table className="data-table">
-            <caption className="sr-only">일자별 쿠폰·스탬프 소진</caption>
+            <caption className="sr-only">일자별 쿠폰·스탬프·포인트 리워드</caption>
             <thead>
               <tr>
                 <th scope="col">날짜</th>
-                <th scope="col" className="num">쿠폰 소진</th>
-                <th scope="col" className="num">스탬프 소진</th>
+                <th scope="col" className="num">쿠폰</th>
+                <th scope="col" className="num">스탬프</th>
+                <th scope="col" className="num">포인트 리워드</th>
                 <th scope="col" className="num">합계</th>
               </tr>
             </thead>
@@ -74,7 +82,8 @@ export function Budget() {
                   </td>
                   <td className="num">{formatPoint(row.coupon)}</td>
                   <td className="num">{formatPoint(row.stamp)}</td>
-                  <td className="num">{formatPoint(row.coupon + row.stamp)}</td>
+                  <td className="num">{formatPoint(row.point)}</td>
+                  <td className="num">{formatPoint(row.coupon + row.stamp + row.point)}</td>
                 </tr>
               ))}
             </tbody>
@@ -83,6 +92,7 @@ export function Budget() {
                 <th scope="row">합계</th>
                 <td className="num">{formatPoint(couponSum)}</td>
                 <td className="num">{formatPoint(stampSum)}</td>
+                <td className="num">{formatPoint(pointSum)}</td>
                 <td className="num">{formatPoint(total)}</td>
               </tr>
             </tfoot>

@@ -8,6 +8,8 @@ import {
   formatRange,
   performanceOf,
   productLabel,
+  pointCase,
+  pointStoreLabel,
   remainingBudget,
   rewardText,
   stampCase,
@@ -21,11 +23,12 @@ import { BudgetCard, PageHead } from '../shell'
 import { Button, ChannelChips, StampSheet, StatusBadge } from '../ui'
 
 export function Home() {
-  const { balance, coupons, stamps, openCharge, navigate } = useStore()
+  const { balance, coupons, stamps, points, openCharge, navigate } = useStore()
   const liveCoupons = coupons.filter(
     (coupon) =>
       !coupon.stopped && exposureStatus(coupon.exposeStart, coupon.exposeEnd, coupon.channels) === 'live',
   )
+  const livePoints = points.filter((point) => pointCase(point) === 'running')
   const liveStamps = stamps.filter((stamp) => stampCase(stamp) === 'running')
 
   return (
@@ -135,6 +138,55 @@ export function Home() {
         {coupons.length > liveCoupons.length ? (
           <p className="section-note">노출 예정이거나 아직 채널을 고르지 않은 쿠폰은 홍보하기에 있어요.</p>
         ) : null}
+      </section>
+
+      <section className="section" aria-labelledby="point-heading">
+        <div className="section-head">
+          <h2 id="point-heading">
+            포인트 리워드<span className="count">{livePoints.length}</span>
+          </h2>
+          <Button onClick={() => navigate('point')}>포인트 리워드 만들기</Button>
+        </div>
+        {livePoints.length === 0 ? (
+          <div className="empty">진행 중인 포인트 리워드가 없어요. 포인트 리워드를 만들어 주세요.</div>
+        ) : (
+          <div className="coupon-grid">
+            {livePoints.map((point) => (
+              <article key={point.id} className="benefit">
+                <div className="benefit-stripe" style={{ background: '#3182F6' }} />
+                <div className="benefit-body">
+                  <div className="benefit-top">
+                    <h3 className="benefit-name">{point.name}</h3>
+                    <span className="badge badge-green">진행중</span>
+                  </div>
+                  <dl className="meta">
+                    <div>
+                      <dt>사용기간</dt>
+                      <dd>{formatRange(point.validStart, point.validEnd)}</dd>
+                    </div>
+                    <div>
+                      <dt>사용처</dt>
+                      <dd>{pointStoreLabel(point.storeScope, point.stores)}</dd>
+                    </div>
+                    <div>
+                      <dt>보상 규모(1인당)</dt>
+                      <dd className="num">{formatPoint(point.reward)}</dd>
+                    </div>
+                    <div>
+                      <dt>예산</dt>
+                      <dd className="num">{formatPoint(point.budget)}</dd>
+                    </div>
+                    <div>
+                      <dt>잔여 예산</dt>
+                      <dd className="num">{formatPoint(remainingBudget(point.budget, point.spent))}</dd>
+                    </div>
+                  </dl>
+                  <ChannelChips channels={point.channels} />
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="section" aria-labelledby="stamp-heading">

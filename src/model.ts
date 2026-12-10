@@ -3,12 +3,13 @@ export type ChannelId = 'okcashbag' | 'tmembership'
 export type Channel = {
   id: ChannelId
   name: string
+  promoCost: number
 }
 
 /** 제휴 채널. 늘어나면 이 목록만 추가해도 홍보·통계에 같이 반영돼요. */
 export const CHANNELS: Channel[] = [
-  { id: 'okcashbag', name: 'OK캐쉬백' },
-  { id: 'tmembership', name: 'T멤버십' },
+  { id: 'okcashbag', name: 'OK캐쉬백', promoCost: 300_000 },
+  { id: 'tmembership', name: 'T멤버십', promoCost: 500_000 },
 ]
 
 export const STORES = ['강남점', '홍대점', '잠실점', '신촌점', '판교점', '광화문점', '부산서면점', '제주점']
@@ -92,12 +93,31 @@ export type Stamp = {
   useRate: number
   budget: number
   spent: number
+  share: Share
+  stopped: boolean
+}
+
+export type PointReward = {
+  id: string
+  name: string
+  validStart: string
+  validEnd: string
+  storeScope: 'all' | 'specific'
+  stores: string[]
+  reward: number
+  headcount: number
+  share: Share
+  channels: ChannelId[]
+  exposeStart: string
+  exposeEnd: string
+  budget: number
+  spent: number
   stopped: boolean
 }
 
 export type BenefitCase = 'running' | 'upcoming' | 'ended'
 
-export type LedgerRow = { date: string; coupon: number; stamp: number }
+export type LedgerRow = { date: string; coupon: number; stamp: number; point: number }
 
 export type PeriodKey = 'today' | '7d' | 'month' | '30d'
 
@@ -141,6 +161,37 @@ export function formatDate(iso: string) {
   if (!iso) return '-'
   const [y, m, d] = iso.split('-')
   return `${y}.${m}.${d}`
+}
+
+export function formatSlash(iso: string) {
+  if (!iso) return '-'
+  return iso.replaceAll('-', '/')
+}
+
+export function formatSlashRange(start: string, end: string) {
+  if (!start || !end) return '기간 미설정'
+  if (start === end) return formatSlash(start)
+  const [ys, ms, ds] = start.split('-')
+  const [ye, me, de] = end.split('-')
+  if (ys === ye) return `${ys}/${ms}/${ds} – ${me}/${de}`
+  return `${formatSlash(start)} – ${formatSlash(end)}`
+}
+
+export function formatWon(n: number) {
+  return `${formatCount(n)}원`
+}
+
+export function promoCost(channels: ChannelId[]) {
+  return channels.reduce((sum, id) => sum + (CHANNELS.find((channel) => channel.id === id)?.promoCost ?? 0), 0)
+}
+
+export function composeStore(store: string) {
+  return store.startsWith('컴포즈') ? store : `컴포즈 ${store}`
+}
+
+export function pointStoreLabel(storeScope: 'all' | 'specific', stores: string[]) {
+  if (storeScope === 'all' || stores.length === 0) return '전체 매장'
+  return stores.map((store) => (store === '강남점' ? '컴포즈 커피 강남점' : composeStore(store))).join(', ')
 }
 
 export function formatDateWithDow(iso: string) {
@@ -204,6 +255,18 @@ export function stampCase(stamp: Stamp): BenefitCase {
   if (stamp.stopped || (stamp.endDate && TODAY > stamp.endDate)) return 'ended'
   if (stamp.startDate > TODAY) return 'upcoming'
   return 'running'
+}
+
+export function pointCase(point: PointReward): BenefitCase {
+  if (point.stopped || (point.validEnd && TODAY > point.validEnd)) return 'ended'
+  if (point.validStart > TODAY) return 'upcoming'
+  return 'running'
+}
+
+export function pointCaseLabel(status: BenefitCase) {
+  if (status === 'running') return '진행중'
+  if (status === 'upcoming') return '진행예정'
+  return '진행완료'
 }
 
 export function periodsOverlap(start: string, end: string, otherStart: string, otherEnd: string) {
@@ -310,11 +373,12 @@ export function buildLedger(): LedgerRow[] {
   return eachDate(addDays(TODAY, -29), TODAY).map((date) => {
     const day = Number(date.slice(-2))
     const weekend = utcDow(date) === 0 || utcDow(date) === 6
-    if (date === TODAY) return { date, coupon: 96000, stamp: 14000 }
+    if (date === TODAY) return { date, coupon: 96000, stamp: 14000, point: 18000 }
     return {
       date,
       coupon: (weekend ? 248000 : 172000) + (day % 5) * 14000,
       stamp: (weekend ? 42000 : 22000) + (day % 4) * 3000,
+      point: (weekend ? 36000 : 24000) + (day % 3) * 4000,
     }
   })
 }
@@ -444,6 +508,7 @@ export function seedStamps(): Stamp[] {
       useRate: 0.045,
       budget: 240_000,
       spent: 86_000,
+      share: { sk: 30, hq: 40, franchise: 30 },
       stopped: false,
     },
     {
@@ -468,6 +533,7 @@ export function seedStamps(): Stamp[] {
       useRate: 0,
       budget: 100_000,
       spent: 0,
+      share: { sk: 20, hq: 50, franchise: 30 },
       stopped: false,
     },
     {
@@ -492,6 +558,97 @@ export function seedStamps(): Stamp[] {
       useRate: 0.05,
       budget: 120_000,
       spent: 120_000,
+      share: { sk: 40, hq: 30, franchise: 30 },
+      stopped: false,
+    },
+  ]
+}
+
+export function seedPoints(): PointReward[] {
+  return [
+    {
+      id: 'p-month',
+      name: '이 달의 이벤트',
+      validStart: '2026-12-25',
+      validEnd: '2026-12-25',
+      storeScope: 'specific',
+      stores: ['강남점'],
+      reward: 2_200,
+      headcount: 450,
+      share: { sk: 30, hq: 40, franchise: 30 },
+      channels: ['okcashbag'],
+      exposeStart: '2026-12-25',
+      exposeEnd: '2026-12-25',
+      budget: 990_000,
+      spent: 550_000,
+      stopped: false,
+    },
+    {
+      id: 'p-yearend',
+      name: '연말 보너스 포인트',
+      validStart: '2026-12-24',
+      validEnd: '2026-12-31',
+      storeScope: 'specific',
+      stores: ['강남점'],
+      reward: 5_000,
+      headcount: 160,
+      share: { sk: 30, hq: 40, franchise: 30 },
+      channels: ['okcashbag', 'tmembership'],
+      exposeStart: '2026-12-24',
+      exposeEnd: '2026-12-31',
+      budget: 800_000,
+      spent: 0,
+      stopped: false,
+    },
+    {
+      id: 'p-weekend',
+      name: '주말 더블 포인트',
+      validStart: '2026-12-06',
+      validEnd: '2026-12-14',
+      storeScope: 'specific',
+      stores: ['강남점'],
+      reward: 3_000,
+      headcount: 170,
+      share: { sk: 30, hq: 40, franchise: 30 },
+      channels: ['tmembership'],
+      exposeStart: '2026-12-06',
+      exposeEnd: '2026-12-14',
+      budget: 510_000,
+      spent: 300_000,
+      stopped: false,
+    },
+    {
+      id: 'p-lunch',
+      name: '겨울 점심 포인트',
+      validStart: '2026-12-01',
+      validEnd: '2026-12-31',
+      storeScope: 'specific',
+      stores: ['강남점'],
+      reward: 1_500,
+      headcount: 600,
+      share: { sk: 30, hq: 40, franchise: 30 },
+      channels: ['okcashbag', 'tmembership'],
+      exposeStart: '2026-12-01',
+      exposeEnd: '2026-12-31',
+      budget: 900_000,
+      spent: 279_000,
+      stopped: false,
+    },
+    {
+      id: 'p-november',
+      name: '11월 포인트 데이',
+      validStart: '2026-11-01',
+      validEnd: '2026-11-30',
+      storeScope: 'specific',
+      stores: ['강남점'],
+      reward: 1_000,
+      headcount: 300,
+      share: { sk: 30, hq: 40, franchise: 30 },
+      channels: ['okcashbag'],
+      exposeStart: '2026-11-01',
+      exposeEnd: '2026-11-30',
+      budget: 300_000,
+      spent: 300_000,
       stopped: false,
     },
   ]
@@ -576,8 +733,302 @@ export function suggestBenefits(balance: number, stamps: Stamp[], coupons: Coupo
     useRate: 0,
     budget: stampBudget,
     spent: 0,
+    share: { sk: 30, hq: 40, franchise: 30 },
     stopped: false,
   }
 
   return { coupon, stamp }
+}
+
+export type GuideGoal = 'return' | 'regular' | 'signature' | 'ticket' | 'offpeak' | 'commute'
+
+export const GUIDE_GOALS: { id: GuideGoal; question: string }[] = [
+  { id: 'return', question: '우리 매장 한 번 왔던 손님, 다시 오게 만들려면 어떻게 해야 할까요?' },
+  { id: 'regular', question: '단골 고객들이 지루해하지 않게 계속 혜택을 주는 방법이 있을까요?' },
+  { id: 'signature', question: '마진이 좋은 우리 매장 대표 메뉴 판매량을 확 늘리고 싶어요.' },
+  { id: 'ticket', question: '손님 한 명당 결제 금액(객단가)을 자연스럽게 올릴 수 있을까요?' },
+  { id: 'offpeak', question: '손님이 뚝 끊기는 평일 오후(비수기 시간대) 매출을 채우려면?' },
+  { id: 'commute', question: '점심시간이나 퇴근길에 주변 직장인/학생들을 우리 매장으로 끌어오려면?' },
+]
+
+export type GuideFlow = {
+  step: 'charge' | 'ask' | 'plan'
+  charged: number
+  goal: GuideGoal | null
+  plan: GuidePlan | null
+  applied: { coupon: boolean; stamp: boolean; point: boolean }
+}
+
+export type GuidePlan = {
+  goal: GuideGoal
+  coupon: Coupon
+  stamp: Stamp
+  point: PointReward
+  reasons: { coupon: string; stamp: string; point: string }
+}
+
+function openStampRange(stamps: Stamp[]) {
+  let start = TODAY
+  let end = monthEnd(TODAY)
+  for (let i = 0; i < 18; i += 1) {
+    if (!blockingStamp(stamps, start, end)) break
+    start = addDays(end, 1)
+    end = monthEnd(start)
+  }
+  return { start, end }
+}
+
+function splitGuideBudget(amount: number, reward: number) {
+  const affordable = Math.max(1, Math.floor(Math.max(amount, reward) / reward))
+  const headcount = Math.min(affordable, Math.max(1, Math.floor((amount * 0.3) / reward)))
+  const point = headcount * reward
+  const rest = Math.max(0, amount - point)
+  const coupon = Math.floor((rest * 0.55) / 1000) * 1000
+  const stamp = Math.max(0, rest - coupon)
+  return { coupon, stamp, point, headcount }
+}
+
+function amountShare(discount: number): Share {
+  const sk = Math.round(discount * 0.3)
+  const hq = Math.round(discount * 0.4)
+  return { sk, hq, franchise: Math.max(0, discount - sk - hq) }
+}
+
+/** 퀵가이드에서 고른 고민과 방금 충전한 금액으로 쿠폰·스탬프·포인트를 나눈다. */
+export function guideCampaigns(amount: number, goal: GuideGoal, stamps: Stamp[]): GuidePlan {
+  const range = openStampRange(stamps)
+  const recipes: Record<
+    GuideGoal,
+    {
+      reward: number
+      couponName: string
+      discount: number
+      product: string
+      menuScope: 'all' | 'specific'
+      timeStart: string
+      timeEnd: string
+      days: number
+      colorId: ColorId
+      stampName: string
+      markId: StampMark
+      stampCount: number
+      earnType: 'count' | 'amount'
+      earnAmount: number
+      perPoints: number
+      completePoints: number
+      pointName: string
+      couponReason: string
+      stampReason: string
+      pointReason: string
+    }
+  > = {
+    return: {
+      reward: 500,
+      couponName: '재방문 아메리카노 1,000원 할인',
+      discount: 1_000,
+      product: '아메리카노',
+      menuScope: 'specific',
+      timeStart: '00:00',
+      timeEnd: '23:59',
+      days: 14,
+      colorId: 'blue',
+      stampName: '다시 오는 스탬프',
+      markId: 'cup',
+      stampCount: 8,
+      earnType: 'count',
+      earnAmount: 0,
+      perPoints: 100,
+      completePoints: 1_000,
+      pointName: '재방문 감사 포인트',
+      couponReason: '한 번 온 손님이 부담 없이 다시 들르게, 대표 메뉴를 바로 깎아요.',
+      stampReason: '올 때마다 도장이 쌓여서, 다음 방문 이유가 생겨요.',
+      pointReason: '재방문한 손님에게 바로 포인트가 쌓여 또 오고 싶게 만들어요.',
+    },
+    regular: {
+      reward: 1_000,
+      couponName: '단골 디저트 1,500원 할인',
+      discount: 1_500,
+      product: '디저트',
+      menuScope: 'specific',
+      timeStart: '10:00',
+      timeEnd: '22:00',
+      days: 30,
+      colorId: 'purple',
+      stampName: '단골 유지 스탬프',
+      markId: 'heart',
+      stampCount: 10,
+      earnType: 'amount',
+      earnAmount: 10_000,
+      perPoints: 200,
+      completePoints: 2_000,
+      pointName: '단골 보너스 포인트',
+      couponReason: '늘 같은 할인 대신, 이번 달만 디저트를 바꿔 단골이 지루하지 않게 해요.',
+      stampReason: '결제 금액마다 도장이 쌓여 단골이 다음 목표를 기다려요.',
+      pointReason: '이번 기간에만 더 주는 포인트라, 단골에게 새로운 혜택처럼 보여요.',
+    },
+    signature: {
+      reward: 500,
+      couponName: '대표 메뉴 아메리카노 1,000원 할인',
+      discount: 1_000,
+      product: '아메리카노',
+      menuScope: 'specific',
+      timeStart: '08:00',
+      timeEnd: '22:00',
+      days: 21,
+      colorId: 'green',
+      stampName: '대표 메뉴 스탬프',
+      markId: 'cup',
+      stampCount: 10,
+      earnType: 'count',
+      earnAmount: 0,
+      perPoints: 100,
+      completePoints: 1_500,
+      pointName: '대표 메뉴 적립 포인트',
+      couponReason: '마진이 좋은 아메리카노만 할인해서 판매량을 올려요.',
+      stampReason: '대표 메뉴를 마실 때마다 도장이 찍혀 반복 구매로 이어져요.',
+      pointReason: '대표 메뉴를 시킨 손님에게 포인트를 얹어 한 잔 더 팔기 쉬워요.',
+    },
+    ticket: {
+      reward: 2_000,
+      couponName: '사이즈업·디저트 2,000원 할인',
+      discount: 2_000,
+      product: '디저트',
+      menuScope: 'specific',
+      timeStart: '10:00',
+      timeEnd: '22:00',
+      days: 21,
+      colorId: 'orange',
+      stampName: '객단가 스탬프',
+      markId: 'star',
+      stampCount: 8,
+      earnType: 'amount',
+      earnAmount: 15_000,
+      perPoints: 300,
+      completePoints: 3_000,
+      pointName: '객단가 보너스 포인트',
+      couponReason: '음료에 디저트를 더할 때 할인이 붙어 결제 금액이 자연스럽게 올라요.',
+      stampReason: '15,000원 이상 결제할 때 도장이 찍혀 한 번 더 담게 해요.',
+      pointReason: '한 명당 보상 포인트를 크게 잡아, 메뉴를 더 담은 결제를 유도해요.',
+    },
+    offpeak: {
+      reward: 1_000,
+      couponName: '평일 오후 1,500원 할인',
+      discount: 1_500,
+      product: '',
+      menuScope: 'all',
+      timeStart: '14:00',
+      timeEnd: '17:00',
+      days: 30,
+      colorId: 'orange',
+      stampName: '평일 오후 스탬프',
+      markId: 'check',
+      stampCount: 6,
+      earnType: 'count',
+      earnAmount: 0,
+      perPoints: 150,
+      completePoints: 1_000,
+      pointName: '평일 오후 포인트',
+      couponReason: '손님이 끊기는 14시부터 17시만 할인해 빈 시간을 채워요.',
+      stampReason: '한가한 시간에 들르면 도장이 빨리 모여 그 시간을 습관으로 만들어요.',
+      pointReason: '비수기 시간대 방문에 포인트를 더 줘 평일 오후를 일부러 찾게 해요.',
+    },
+    commute: {
+      reward: 1_000,
+      couponName: '점심·퇴근 1,000원 할인',
+      discount: 1_000,
+      product: '런치 세트',
+      menuScope: 'specific',
+      timeStart: '11:00',
+      timeEnd: '19:00',
+      days: 30,
+      colorId: 'red',
+      stampName: '출퇴근 스탬프',
+      markId: 'gift',
+      stampCount: 10,
+      earnType: 'count',
+      earnAmount: 0,
+      perPoints: 100,
+      completePoints: 1_500,
+      pointName: '점심·퇴근 포인트',
+      couponReason: '점심과 퇴근 시간에 런치 세트를 할인해서 주변 손님을 데려와요.',
+      stampReason: '출퇴근길에 들를 때마다 도장이 쌓여 우리 매장이 동선에 들어와요.',
+      pointReason: '그 시간대에 결제하면 포인트가 쌓여 다음 점심·퇴근에도 들르게 해요.',
+    },
+  }
+  const recipe = recipes[goal]
+  const money = splitGuideBudget(Math.max(amount, recipe.reward), recipe.reward)
+  const validEnd = addDays(TODAY, recipe.days - 1)
+  const coupon: Coupon = {
+    id: 'guide-coupon',
+    name: recipe.couponName,
+    validStart: TODAY,
+    validEnd,
+    exposeStart: '',
+    exposeEnd: '',
+    timeStart: recipe.timeStart,
+    timeEnd: recipe.timeEnd,
+    menuScope: recipe.menuScope,
+    product: recipe.product,
+    storeScope: 'all',
+    excludedStores: [],
+    discountType: 'amount',
+    discountValue: recipe.discount,
+    colorId: recipe.colorId,
+    share: amountShare(recipe.discount),
+    channels: [],
+    weight: 0,
+    useRate: 0,
+    budget: money.coupon,
+    spent: 0,
+    stopped: false,
+  }
+  const stamp: Stamp = {
+    id: 'guide-stamp',
+    name: recipe.stampName,
+    startDate: range.start,
+    endDate: range.end,
+    exposeStart: '',
+    exposeEnd: '',
+    storeScope: 'all',
+    excludedStores: [],
+    colorId: recipe.colorId,
+    markId: recipe.markId,
+    stampCount: recipe.stampCount,
+    earnType: recipe.earnType,
+    earnEvery: 1,
+    earnAmount: recipe.earnAmount,
+    perStamp: { kind: 'point', points: recipe.perPoints, couponId: '' },
+    complete: { kind: 'point', points: recipe.completePoints, couponId: '' },
+    channels: [],
+    weight: 0,
+    useRate: 0,
+    budget: money.stamp,
+    spent: 0,
+    share: { sk: 30, hq: 40, franchise: 30 },
+    stopped: false,
+  }
+  const point: PointReward = {
+    id: 'guide-point',
+    name: recipe.pointName,
+    validStart: TODAY,
+    validEnd,
+    storeScope: 'specific',
+    stores: ['강남점'],
+    reward: recipe.reward,
+    headcount: money.headcount,
+    share: { sk: 30, hq: 40, franchise: 30 },
+    channels: [],
+    exposeStart: '',
+    exposeEnd: '',
+    budget: money.point,
+    spent: 0,
+    stopped: false,
+  }
+  return {
+    goal,
+    coupon,
+    stamp,
+    point,
+    reasons: { coupon: recipe.couponReason, stamp: recipe.stampReason, point: recipe.pointReason },
+  }
 }

@@ -1,21 +1,38 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
+  addDays,
   buildLedger,
   seedCoupons,
+  seedPoints,
   seedStamps,
   TODAY,
   type ChannelId,
   type Coupon,
+  type GuideFlow,
+  type PointReward,
   type Stamp,
 } from './model'
 
-export type View = 'home' | 'promote' | 'coupons' | 'coupon' | 'stamps' | 'stamp' | 'budget' | 'stats' | 'suggest'
+export type View =
+  | 'home'
+  | 'promote'
+  | 'coupons'
+  | 'coupon'
+  | 'points'
+  | 'point'
+  | 'stamps'
+  | 'stamp'
+  | 'budget'
+  | 'stats'
+  | 'suggest'
 
 const HASH: Record<View, string> = {
   home: '#/',
   promote: '#/promote',
   coupons: '#/coupons',
   coupon: '#/coupons/new',
+  points: '#/points',
+  point: '#/points/new',
   stamps: '#/stamps',
   stamp: '#/stamps/new',
   budget: '#/budget',
@@ -23,10 +40,23 @@ const HASH: Record<View, string> = {
   suggest: '#/suggest',
 }
 
-export type ChargeTarget = { kind: 'coupon' | 'stamp'; id: string }
+const GUIDE_SEEN = 'wl-guide-seen'
+
+export function emptyGuide(): GuideFlow {
+  return { step: 'charge', charged: 0, goal: null, plan: null, applied: { coupon: false, stamp: false, point: false } }
+}
+
+export type BenefitKind = 'coupon' | 'stamp' | 'point'
+
+export type ChargeTarget =
+  | { kind: BenefitKind; id: string }
+  | { kind: 'promote'; benefit: BenefitKind; id: string; channels: ChannelId[] }
+  | { kind: 'balance' }
 
 function locationFromHash(): { view: View; editId: string | null } {
   const hash = window.location.hash || '#/'
+  const point = hash.match(/^#\/points\/(.+)$/)
+  if (point && point[1] !== 'new') return { view: 'point', editId: decodeURIComponent(point[1]) }
   const stamp = hash.match(/^#\/stamps\/(.+)$/)
   if (stamp && stamp[1] !== 'new') return { view: 'stamp', editId: decodeURIComponent(stamp[1]) }
   const coupon = hash.match(/^#\/coupons\/(.+)$/)
@@ -35,12 +65,21 @@ function locationFromHash(): { view: View; editId: string | null } {
   return { view: found?.[0] ?? 'home', editId: null }
 }
 
+function routeHash(next: View, id?: string) {
+  if (!id) return HASH[next]
+  if (next === 'stamp') return `#/stamps/${encodeURIComponent(id)}`
+  if (next === 'point') return `#/points/${encodeURIComponent(id)}`
+  if (next === 'coupon') return `#/coupons/${encodeURIComponent(id)}`
+  return HASH[next]
+}
+
 type Store = {
   view: View
   loggedIn: boolean
   balance: number
   coupons: Coupon[]
   stamps: Stamp[]
+  points: PointReward[]
   ledger: ReturnType<typeof buildLedger>
   toast: string | null
   chargeOpen: boolean
@@ -49,9 +88,18 @@ type Store = {
   editId: string | null
   presetCoupon: Coupon | null
   presetStamp: Stamp | null
+  presetPoint: PointReward | null
+  presetOrigin: 'suggest' | 'guide' | null
+  guideFlow: GuideFlow
+  guideOpen: boolean
   navigate: (view: View, id?: string) => void
-  editSuggestedCoupon: (coupon: Coupon) => void
-  editSuggestedStamp: (stamp: Stamp) => void
+  openGuide: () => void
+  closeGuide: () => void
+  resumeGuide: () => void
+  patchGuide: (patch: Partial<GuideFlow>) => void
+  editSuggestedCoupon: (coupon: Coupon, origin?: 'suggest' | 'guide') => void
+  editSuggestedStamp: (stamp: Stamp, origin?: 'suggest' | 'guide') => void
+  editSuggestedPoint: (point: PointReward, origin?: 'suggest' | 'guide') => void
   openCharge: () => void
   closeCharge: () => void
   charge: (amount: number, target: ChargeTarget) => void
@@ -63,14 +111,19 @@ type Store = {
   updateCoupon: (coupon: Coupon) => void
   createStamp: (stamp: Stamp, stay?: boolean) => void
   updateStamp: (stamp: Stamp) => void
+  createPoint: (point: PointReward, stay?: boolean) => void
+  updatePoint: (point: PointReward) => void
+  stopPoint: (id: string) => void
   stopStamp: (id: string) => void
   stopCoupon: (id: string) => void
+  stopPromotion: (target: { kind: BenefitKind; id: string }) => void
   savePromotion: (
-    target: { kind: 'coupon' | 'stamp'; id: string },
+    target: { kind: BenefitKind; id: string },
     channels: ChannelId[],
     exposeStart: string,
     exposeEnd: string,
-  ) => void
+    cost: number,
+  ) => boolean
 }
 
 const StoreContext = createContext<Store | null>(null)
@@ -81,10 +134,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const editId = location.editId
   const [presetCoupon, setPresetCoupon] = useState<Coupon | null>(null)
   const [presetStamp, setPresetStamp] = useState<Stamp | null>(null)
+  const [presetPoint, setPresetPoint] = useState<PointReward | null>(null)
+  const [presetOrigin, setPresetOrigin] = useState<'suggest' | 'guide' | null>(null)
+  const [guideFlow, setGuideFlow] = useState<GuideFlow>(emptyGuide)
+  const [guideOpen, setGuideOpen] = useState(false)
+  const [guideHost, setGuideHost] = useState<View>('home')
   const [loggedIn, setLoggedIn] = useState(true)
   const [balance, setBalance] = useState(2_480_000)
   const [coupons, setCoupons] = useState<Coupon[]>(seedCoupons)
   const [stamps, setStamps] = useState<Stamp[]>(seedStamps)
+  const [points, setPoints] = useState<PointReward[]>(seedPoints)
   const [toast, setToast] = useState<string | null>(null)
   const [chargeOpen, setChargeOpen] = useState(false)
   const [logoutOpen, setLogoutOpen] = useState(false)
@@ -98,6 +157,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
+
+  useEffect(() => {
+    if (!loggedIn || sessionStorage.getItem(GUIDE_SEEN) === '1') return
+    sessionStorage.setItem(GUIDE_SEEN, '1')
+    setGuideFlow(emptyGuide())
+    setGuideOpen(true)
+  }, [loggedIn])
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -117,39 +183,71 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
 
   function navigate(next: View, id?: string) {
+    setGuideOpen(false)
     setPresetCoupon(null)
     setPresetStamp(null)
-    const hash = id
-      ? `#/${next === 'stamp' ? 'stamps' : 'coupons'}/${encodeURIComponent(id)}`
-      : HASH[next]
+    setPresetPoint(null)
+    setPresetOrigin(null)
+    const hash = routeHash(next, id)
     if (window.location.hash !== hash) window.location.hash = hash
     else setLocation({ view: next, editId: id ?? null })
   }
 
-  function openPreset(next: 'coupon' | 'stamp', coupon: Coupon | null, stamp: Stamp | null) {
+  function openPreset(
+    next: 'coupon' | 'stamp' | 'point',
+    coupon: Coupon | null,
+    stamp: Stamp | null,
+    point: PointReward | null,
+    origin: 'suggest' | 'guide',
+  ) {
     setPresetCoupon(coupon)
     setPresetStamp(stamp)
+    setPresetPoint(point)
+    setPresetOrigin(origin)
+    if (origin === 'guide') {
+      setGuideHost(view)
+      setGuideOpen(false)
+    }
     const hash = HASH[next]
     if (window.location.hash !== hash) window.location.hash = hash
     else setLocation({ view: next, editId: null })
+  }
+
+  function addBudget<T extends { id: string; budget: number; channels?: ChannelId[] }>(
+    items: T[],
+    id: string,
+    amount: number,
+    channels?: ChannelId[],
+  ) {
+    return items.map((item) => {
+      if (item.id !== id) return item
+      const nextChannels = channels
+        ? [...item.channels ?? [], ...channels.filter((channel) => !(item.channels ?? []).includes(channel))]
+        : item.channels
+      return { ...item, budget: item.budget + amount, ...(nextChannels ? { channels: nextChannels } : {}) }
+    })
   }
 
   function charge(amount: number, target: ChargeTarget) {
     if (amount <= 0) return
     setBalance((current) => current + amount)
     if (target.kind === 'coupon') {
-      setCoupons((current) =>
-        current.map((coupon) =>
-          coupon.id === target.id ? { ...coupon, budget: coupon.budget + amount } : coupon,
-        ),
-      )
-    } else {
-      setStamps((current) =>
-        current.map((stamp) => (stamp.id === target.id ? { ...stamp, budget: stamp.budget + amount } : stamp)),
-      )
+      setCoupons((current) => addBudget(current, target.id, amount))
+    } else if (target.kind === 'stamp') {
+      setStamps((current) => addBudget(current, target.id, amount))
+    } else if (target.kind === 'point') {
+      setPoints((current) => addBudget(current, target.id, amount))
+    } else if (target.kind === 'promote') {
+      if (target.benefit === 'coupon') setCoupons((current) => addBudget(current, target.id, amount, target.channels))
+      if (target.benefit === 'stamp') setStamps((current) => addBudget(current, target.id, amount, target.channels))
+      if (target.benefit === 'point') setPoints((current) => addBudget(current, target.id, amount, target.channels))
     }
     setChargeOpen(false)
-    notify(`${amount.toLocaleString('ko-KR')}P를 충전했어요.`)
+    notify(
+      target.kind === 'balance'
+        ? `보유 예산에 ${amount.toLocaleString('ko-KR')}P를 충전했어요.`
+        : `${amount.toLocaleString('ko-KR')}P를 충전했어요.`,
+    )
   }
 
   const value: Store = {
@@ -158,6 +256,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     balance,
     coupons,
     stamps,
+    points,
     ledger,
     toast,
     chargeOpen,
@@ -166,9 +265,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     editId,
     presetCoupon,
     presetStamp,
+    presetPoint,
+    presetOrigin,
+    guideFlow,
+    guideOpen,
     navigate,
-    editSuggestedCoupon: (coupon) => openPreset('coupon', coupon, null),
-    editSuggestedStamp: (stamp) => openPreset('stamp', null, stamp),
+    openGuide: () => {
+      setGuideFlow(emptyGuide())
+      setGuideOpen(true)
+    },
+    closeGuide: () => setGuideOpen(false),
+    resumeGuide: () => {
+      setPresetCoupon(null)
+      setPresetStamp(null)
+      setPresetPoint(null)
+      setPresetOrigin(null)
+      setGuideOpen(true)
+      const hash = routeHash(guideHost)
+      if (window.location.hash !== hash) window.location.hash = hash
+      else setLocation({ view: guideHost, editId: null })
+    },
+    patchGuide: (patch) => setGuideFlow((current) => ({ ...current, ...patch })),
+    editSuggestedCoupon: (coupon, origin = 'suggest') => openPreset('coupon', coupon, null, null, origin),
+    editSuggestedStamp: (stamp, origin = 'suggest') => openPreset('stamp', null, stamp, null, origin),
+    editSuggestedPoint: (point, origin = 'guide') => openPreset('point', null, null, point, origin),
     openCharge: () => setChargeOpen(true),
     closeCharge: () => setChargeOpen(false),
     charge,
@@ -177,11 +297,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     confirmLogout: () => {
       setLogoutOpen(false)
       setChargeOpen(false)
+      setGuideOpen(false)
       setLoggedIn(false)
     },
     login: () => {
       setLoggedIn(true)
-      navigate('home')
+      const first = sessionStorage.getItem(GUIDE_SEEN) !== '1'
+      if (first) {
+        sessionStorage.setItem(GUIDE_SEEN, '1')
+        setGuideFlow(emptyGuide())
+      }
+      setPresetCoupon(null)
+      setPresetStamp(null)
+      setPresetPoint(null)
+      setPresetOrigin(null)
+      setGuideOpen(first)
+      const hash = HASH.home
+      if (window.location.hash !== hash) window.location.hash = hash
+      else setLocation({ view: 'home', editId: null })
     },
     createCoupon: (coupon, stay) => {
       setCoupons((current) => [coupon, ...current])
@@ -214,6 +347,39 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       highlightTimer.current = window.setTimeout(() => setHighlightId(null), 2400)
       notify('스탬프를 수정했어요.')
       navigate('stamps')
+    },
+    createPoint: (point, stay) => {
+      setPoints((current) => [point, ...current])
+      setHighlightId(point.id)
+      if (highlightTimer.current) window.clearTimeout(highlightTimer.current)
+      highlightTimer.current = window.setTimeout(() => setHighlightId(null), 2400)
+      notify(stay ? '포인트 리워드를 바로 적용했어요.' : '포인트 리워드를 만들었어요. 홍보하기에서 노출 채널을 정해 주세요.')
+      if (!stay) navigate('points')
+    },
+    updatePoint: (point) => {
+      setPoints((current) => current.map((item) => (item.id === point.id ? point : item)))
+      setHighlightId(point.id)
+      if (highlightTimer.current) window.clearTimeout(highlightTimer.current)
+      highlightTimer.current = window.setTimeout(() => setHighlightId(null), 2400)
+      notify('포인트 리워드를 수정했어요.')
+      navigate('points')
+    },
+    stopPoint: (id) => {
+      setPoints((current) =>
+        current.map((point) => {
+          if (point.id !== id) return point
+          const validEnd = point.validEnd < TODAY ? point.validEnd : TODAY
+          return {
+            ...point,
+            stopped: true,
+            validEnd,
+            exposeStart: point.exposeStart && point.exposeStart > validEnd ? validEnd : point.exposeStart,
+            exposeEnd: point.exposeEnd && point.exposeEnd > validEnd ? validEnd : point.exposeEnd,
+          }
+        }),
+      )
+      notify('포인트 리워드를 중지했어요.')
+      navigate('points')
     },
     stopStamp: (id) => {
       setStamps((current) =>
@@ -249,21 +415,50 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       notify('쿠폰을 중지했어요.')
       navigate('coupons')
     },
-    savePromotion: (target, channels, exposeStart, exposeEnd) => {
+    stopPromotion: (target) => {
+      const endDay = addDays(TODAY, -1)
+      const patchOf = (start: string, end: string) => {
+        const exposeEnd = end && end < endDay ? end : endDay
+        const exposeStart = start && start > exposeEnd ? exposeEnd : start
+        return { exposeStart, exposeEnd }
+      }
       if (target.kind === 'coupon') {
         setCoupons((current) =>
           current.map((coupon) =>
-            coupon.id === target.id ? { ...coupon, channels, exposeStart, exposeEnd } : coupon,
+            coupon.id === target.id ? { ...coupon, ...patchOf(coupon.exposeStart, coupon.exposeEnd) } : coupon,
+          ),
+        )
+      } else if (target.kind === 'stamp') {
+        setStamps((current) =>
+          current.map((stamp) =>
+            stamp.id === target.id ? { ...stamp, ...patchOf(stamp.exposeStart, stamp.exposeEnd) } : stamp,
           ),
         )
       } else {
-        setStamps((current) =>
-          current.map((stamp) =>
-            stamp.id === target.id ? { ...stamp, channels, exposeStart, exposeEnd } : stamp,
+        setPoints((current) =>
+          current.map((point) =>
+            point.id === target.id ? { ...point, ...patchOf(point.exposeStart, point.exposeEnd) } : point,
           ),
         )
       }
-      notify('노출 설정을 저장했어요.')
+      notify('홍보를 중지했어요.')
+    },
+    savePromotion: (target, channels, exposeStart, exposeEnd, cost) => {
+      if (cost > balance) {
+        notify('보유 예산이 홍보 비용보다 적어요.')
+        return false
+      }
+      if (cost > 0) setBalance((current) => current - cost)
+      const patch = { channels, exposeStart, exposeEnd }
+      if (target.kind === 'coupon') {
+        setCoupons((current) => current.map((coupon) => (coupon.id === target.id ? { ...coupon, ...patch } : coupon)))
+      } else if (target.kind === 'stamp') {
+        setStamps((current) => current.map((stamp) => (stamp.id === target.id ? { ...stamp, ...patch } : stamp)))
+      } else {
+        setPoints((current) => current.map((point) => (point.id === target.id ? { ...point, ...patch } : point)))
+      }
+      notify(cost > 0 ? '홍보를 진행했어요.' : '노출 설정을 저장했어요.')
+      return true
     },
   }
 

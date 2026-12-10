@@ -117,11 +117,15 @@ export function Modal({
   description,
   onClose,
   children,
+  wide = false,
+  roomy = false,
 }: {
   title: string
   description?: string
   onClose: () => void
   children: ReactNode
+  wide?: boolean
+  roomy?: boolean
 }) {
   useEffect(() => {
     const previous = document.body.style.overflow
@@ -139,7 +143,7 @@ export function Modal({
   return (
     <div className="modal-root" onMouseDown={onClose}>
       <div
-        className="modal"
+        className={roomy ? 'modal roomy' : wide ? 'modal wide' : 'modal'}
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"
@@ -271,6 +275,23 @@ export function StampSheet({
         )
       })}
     </div>
+  )
+}
+
+export function IconPoint() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="7.2" />
+      <path d="M10.2 8.6h3.2a2.1 2.1 0 0 1 0 4.2H10.2V8.6Zm0 4.2h3.6" />
+    </svg>
+  )
+}
+
+export function IconGuide() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 3.5 14.2 8.8 19.8 9.2 15.5 13l1.4 5.5L12 15.8 7.1 18.5 8.5 13 4.2 9.2 9.8 8.8 12 3.5Z" />
+    </svg>
   )
 }
 

@@ -64,7 +64,7 @@ export function Stats() {
 
   const spend = ledger
     .filter((row) => row.date >= range.start && row.date <= range.end)
-    .reduce((sum, row) => sum + row.coupon + row.stamp, 0)
+    .reduce((sum, row) => sum + row.coupon + row.stamp + row.point, 0)
 
   return (
     <>

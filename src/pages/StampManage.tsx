@@ -20,7 +20,7 @@ type EarnType = 'count' | 'amount'
 const emptyReward = (): RewardSetting => ({ kind: 'point', points: 0, couponId: '' })
 
 export function StampManage() {
-  const { coupons, stamps, createStamp, updateStamp, stopStamp, navigate, editId, presetStamp } = useStore()
+  const { coupons, stamps, createStamp, updateStamp, stopStamp, navigate, resumeGuide, editId, presetStamp, presetOrigin } = useStore()
   const existing = stamps.find((stamp) => stamp.id === editId) ?? null
   const source = existing ?? presetStamp
   const status = existing ? stampCase(existing) : null
@@ -40,11 +40,18 @@ export function StampManage() {
     source?.perStamp ?? { kind: 'point', points: 100, couponId: coupons[0]?.id ?? '' },
   )
   const [complete, setComplete] = useState<RewardSetting>(source?.complete ?? emptyReward())
+  const [budgetDigits, setBudgetDigits] = useState(source && source.budget > 0 ? String(source.budget) : '')
+  const [sk, setSk] = useState(source ? String(source.share.sk) : '30')
+  const [hq, setHq] = useState(source ? String(source.share.hq) : '40')
+  const [franchise, setFranchise] = useState(source ? String(source.share.franchise) : '30')
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   const count = countDigits ? Number(countDigits) : 0
   const every = everyDigits ? Number(everyDigits) : 0
   const amount = amountDigits ? Number(amountDigits) : 0
+  const budget = budgetDigits ? Number(budgetDigits) : 0
+  const shareSum = Number(sk || 0) + Number(hq || 0) + Number(franchise || 0)
+  const shareOk = shareSum === 100
   const color = colorOf(colorId)
 
   function toggleStore(store: string) {
@@ -72,6 +79,8 @@ export function StampManage() {
     const doneError = rewardError(complete, '다 찍으면 주는 보상')
     if (perError) next.per = perError
     if (doneError) next.done = doneError
+    if (budget <= 0) next.budget = '집행 예산을 입력해 주세요.'
+    if (!shareOk) next.share = '분담 비율 합계가 100%가 되어야 해요.'
     setErrors(next)
     if (Object.keys(next).length > 0) {
       document.getElementById(`field-${Object.keys(next)[0]}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -92,6 +101,8 @@ export function StampManage() {
       earnAmount: earnType === 'amount' ? amount : 0,
       perStamp: normalizeReward(perStamp),
       complete: normalizeReward(complete),
+      budget,
+      share: { sk: Number(sk || 0), hq: Number(hq || 0), franchise: Number(franchise || 0) },
     }
     if (existing) {
       updateStamp({ ...existing, ...nextStamp })
@@ -105,7 +116,6 @@ export function StampManage() {
       channels: [],
       weight: 0,
       useRate: 0,
-      budget: 0,
       spent: 0,
       stopped: false,
     })
@@ -137,8 +147,11 @@ export function StampManage() {
         title={title}
         description={description}
         back={{
-          label: presetStamp && !existing ? '혜택 만들기' : '스탬프 관리',
-          onClick: () => navigate(presetStamp && !existing ? 'suggest' : 'stamps'),
+          label: presetStamp && !existing ? (presetOrigin === 'guide' ? '퀵가이드' : '혜택 만들기') : '스탬프 관리',
+          onClick: () =>
+            presetStamp && !existing && presetOrigin === 'guide'
+              ? resumeGuide()
+              : navigate(presetStamp && !existing ? 'suggest' : 'stamps'),
         }}
       />
       <form className="create-layout" onSubmit={submit}>
@@ -365,9 +378,42 @@ export function StampManage() {
             </div>
           </section>
 
+          <section className="form-card" id="field-budget">
+            <h2>집행 예산</h2>
+            <p className="field-hint flat">이 스탬프를 집행할 때 쓸 OK캐쉬백 포인트예요. 나중에 충전해서 더할 수 있어요.</p>
+            <NumberField
+              id="stamp-budget"
+              label="집행 예산"
+              digits={budgetDigits}
+              onDigits={setBudgetDigits}
+              formatted
+              suffix="P"
+              placeholder="100,000"
+              invalid={Boolean(errors.budget)}
+            />
+            {errors.budget ? <p className="field-error">{errors.budget}</p> : null}
+          </section>
+
+          <section className="form-card" id="field-share">
+            <h2>할인 분담금</h2>
+            <p className="field-hint flat">스탬프 보상 부담을 SK플래닛, 본사, 가맹점이 나누는 비율이에요.</p>
+            <div className="share-grid">
+              <ShareField id="stamp-sk" label="SK플래닛" digits={sk} onDigits={setSk} invalid={Boolean(errors.share)} />
+              <ShareField id="stamp-hq" label="본사" digits={hq} onDigits={setHq} invalid={Boolean(errors.share)} />
+              <ShareField id="stamp-fr" label="가맹점" digits={franchise} onDigits={setFranchise} invalid={Boolean(errors.share)} />
+            </div>
+            <p className={shareOk ? 'share-sum ok' : errors.share ? 'share-sum bad' : 'share-sum'}>
+              합계 {shareSum}%{shareOk ? ' · 합계가 맞아요' : ' · 100%가 되어야 해요'}
+            </p>
+            {errors.share ? <p className="field-error">{errors.share}</p> : null}
+          </section>
+
           </fieldset>
           <div className="form-bar">
-            <Button variant="weak" onClick={() => navigate('stamps')}>
+            <Button
+              variant="weak"
+              onClick={() => (presetStamp && !existing && presetOrigin === 'guide' ? resumeGuide() : navigate('stamps'))}
+            >
               {locked ? '목록으로' : '취소'}
             </Button>
             {status === 'running' && existing ? (
@@ -460,6 +506,29 @@ function RewardFields({
         </div>
       )}
       {error ? <p className="field-error">{error}</p> : null}
+    </div>
+  )
+}
+
+function ShareField({
+  id,
+  label,
+  digits,
+  onDigits,
+  invalid,
+}: {
+  id: string
+  label: string
+  digits: string
+  onDigits: (value: string) => void
+  invalid: boolean
+}) {
+  return (
+    <div>
+      <label className="field-label" htmlFor={id}>
+        {label}
+      </label>
+      <NumberField id={id} label={label} digits={digits} onDigits={onDigits} suffix="%" placeholder="0" invalid={invalid} />
     </div>
   )
 }
