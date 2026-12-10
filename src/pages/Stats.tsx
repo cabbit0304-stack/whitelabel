@@ -71,6 +71,10 @@ export function Stats() {
   ]
 
   const total = rows.reduce((sum, row) => addPerf(sum, row.perf), emptyPerf())
+  const byKind = (['쿠폰', '스탬프', '포인트'] as const).map((kind) => ({
+    kind,
+    perf: rows.filter((row) => row.kind === kind).reduce((sum, row) => addPerf(sum, row.perf), emptyPerf()),
+  }))
   const byChannel = new Map<ChannelId, Perf>(CHANNELS.map((channel) => [channel.id, emptyPerf()]))
   for (const row of rows) {
     const split = splitPerf(row.perf, row.channels)
@@ -140,14 +144,46 @@ export function Stats() {
       </section>
 
       <section className="table-card">
-        <h2>혜택별</h2>
-        <p className="table-desc">혜택마다 이 기간에 쌓인 수치예요. 노출 전이면 0으로 보여요.</p>
+        <h2>유형별 총량</h2>
+        <p className="table-desc">쿠폰, 스탬프, 포인트 리워드의 발급 총량과 사용 총량이에요. 스탬프는 적립·보상, 포인트는 지급·사용이 포함돼요.</p>
         <div className="table-scroll">
           <table className="data-table">
-            <caption className="sr-only">혜택별 성과</caption>
+            <caption className="sr-only">유형별 발급 총량과 사용 총량</caption>
             <thead>
               <tr>
-                <th scope="col">혜택</th>
+                <th scope="col">유형</th>
+                <th scope="col" className="num">발급 총량</th>
+                <th scope="col" className="num">사용 총량</th>
+              </tr>
+            </thead>
+            <tbody>
+              {byKind.map((row) => (
+                <tr key={row.kind}>
+                  <td>{row.kind}</td>
+                  <td className="num">
+                    {formatCount(row.perf.issued)}
+                    <span className="sub">{row.kind === '스탬프' ? '적립' : row.kind === '포인트' ? '지급' : '발급'}</span>
+                  </td>
+                  <td className="num">
+                    {formatCount(row.perf.used)}
+                    <span className="sub">{row.kind === '스탬프' ? '보상' : '사용'}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="table-card">
+        <h2>캠페인별</h2>
+        <p className="table-desc">캠페인마다 이 기간에 쌓인 수치예요. 노출 전이면 0으로 보여요.</p>
+        <div className="table-scroll">
+          <table className="data-table">
+            <caption className="sr-only">캠페인별 성과</caption>
+            <thead>
+              <tr>
+                <th scope="col">캠페인</th>
                 <th scope="col">유형</th>
                 <th scope="col">노출 채널</th>
                 <th scope="col" className="num">발급량</th>
