@@ -18,7 +18,7 @@ import { PageHead } from '../shell'
 import { ChannelChips, Segmented } from '../ui'
 
 export function Stats() {
-  const { coupons, stamps, ledger } = useStore()
+  const { coupons, stamps, points, ledger } = useStore()
   const [period, setPeriod] = useState<PeriodKey>('today')
   const range = periodRange(period)
 
@@ -53,6 +53,21 @@ export function Stats() {
         range.end,
       ),
     })),
+    ...points.map((point) => ({
+      id: point.id,
+      name: point.name,
+      kind: '포인트' as const,
+      channels: point.channels,
+      perf: performanceOf(
+        point.id,
+        point.weight,
+        point.useRate,
+        point.exposeStart,
+        point.exposeEnd,
+        range.start,
+        range.end,
+      ),
+    })),
   ]
 
   const total = rows.reduce((sum, row) => addPerf(sum, row.perf), emptyPerf())
@@ -83,8 +98,8 @@ export function Stats() {
 
       <section className="metrics" aria-label="기간 요약">
         <Metric label="노출" value={formatCount(total.exposure)} hint="채널에 보인 횟수" />
-        <Metric label="발급" value={formatCount(total.issued)} hint="쿠폰 발급 + 스탬프 적립" />
-        <Metric label="사용" value={formatCount(total.used)} hint="쿠폰 사용 + 스탬프 보상" />
+        <Metric label="발급" value={formatCount(total.issued)} hint="쿠폰 발급 + 스탬프 적립 + 포인트 지급" />
+        <Metric label="사용" value={formatCount(total.used)} hint="쿠폰 사용 + 스탬프 보상 + 포인트 사용" />
         <Metric label="소진 포인트" value={formatPoint(spend)} hint="기간 집행액" />
       </section>
       <p className="metrics-note">소진 포인트는 예산 관리의 일자별 집행 내역과 같은 기간이에요.</p>

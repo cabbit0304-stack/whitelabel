@@ -110,6 +110,8 @@ export type PointReward = {
   channels: ChannelId[]
   exposeStart: string
   exposeEnd: string
+  weight: number
+  useRate: number
   budget: number
   spent: number
   stopped: boolean
@@ -579,6 +581,8 @@ export function seedPoints(): PointReward[] {
       channels: ['okcashbag'],
       exposeStart: '2026-12-25',
       exposeEnd: '2026-12-25',
+      weight: 80,
+      useRate: 0.4,
       budget: 990_000,
       spent: 550_000,
       stopped: false,
@@ -596,6 +600,8 @@ export function seedPoints(): PointReward[] {
       channels: ['okcashbag', 'tmembership'],
       exposeStart: '2026-12-24',
       exposeEnd: '2026-12-31',
+      weight: 60,
+      useRate: 0.35,
       budget: 800_000,
       spent: 0,
       stopped: false,
@@ -613,6 +619,8 @@ export function seedPoints(): PointReward[] {
       channels: ['tmembership'],
       exposeStart: '2026-12-06',
       exposeEnd: '2026-12-14',
+      weight: 95,
+      useRate: 0.42,
       budget: 510_000,
       spent: 300_000,
       stopped: false,
@@ -630,6 +638,8 @@ export function seedPoints(): PointReward[] {
       channels: ['okcashbag', 'tmembership'],
       exposeStart: '2026-12-01',
       exposeEnd: '2026-12-31',
+      weight: 110,
+      useRate: 0.38,
       budget: 900_000,
       spent: 279_000,
       stopped: false,
@@ -647,6 +657,8 @@ export function seedPoints(): PointReward[] {
       channels: ['okcashbag'],
       exposeStart: '2026-11-01',
       exposeEnd: '2026-11-30',
+      weight: 50,
+      useRate: 0.45,
       budget: 300_000,
       spent: 300_000,
       stopped: false,
@@ -1020,6 +1032,8 @@ export function guideCampaigns(amount: number, goal: GuideGoal, stamps: Stamp[])
     channels: [],
     exposeStart: '',
     exposeEnd: '',
+    weight: 0,
+    useRate: 0,
     budget: money.point,
     spent: 0,
     stopped: false,

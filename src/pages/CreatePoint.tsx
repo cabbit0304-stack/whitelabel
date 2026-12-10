@@ -70,6 +70,8 @@ export function CreatePoint() {
       channels: [],
       exposeStart: '',
       exposeEnd: '',
+      weight: 0,
+      useRate: 0,
       budget,
       spent: 0,
       stopped: false,
